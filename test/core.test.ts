@@ -56,9 +56,25 @@ describe("config parsing", () => {
 describe("hardening", () => {
   it("collapses star runs so hostile patterns stay fast", () => {
     const re = globToRegExp("**/**/**/**/**/**/x");
-    const start = Date.now();
     expect(re.test("a/".repeat(5000) + "y")).toBe(false);
-    expect(Date.now() - start).toBeLessThan(1000);
+    // CPU time for a path and one eight times longer (linear: about 8x, quadratic: about 64x); a wall-clock cap only measures the machine.
+    // Thread CPU time: V8's parallel GC threads spin on an oversubscribed machine and would inflate the process-wide figure.
+    const cpu = () => {
+      const used = typeof process.threadCpuUsage === "function" ? process.threadCpuUsage() : process.cpuUsage();
+      return (used.user + used.system) / 1000;
+    };
+    const cpuMs = (path: string) => {
+      let best = Infinity;
+      for (let i = 0; i < 5; i++) {
+        const before = cpu();
+        for (let j = 0; j < 20; j++) re.test(path);
+        best = Math.min(best, cpu() - before);
+      }
+      return best;
+    };
+    const path = (n: number) => "a/".repeat(n) + "y";
+    re.test(path(625));
+    expect(cpuMs(path(5000)) / Math.max(cpuMs(path(625)), 10)).toBeLessThan(24);
     expect(globToRegExp("a**b").test("axxb")).toBe(true);
   });
 
